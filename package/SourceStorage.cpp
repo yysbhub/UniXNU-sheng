@@ -12,6 +12,10 @@
 #include <kern/thread.h>
 #include "BootTime.h"
 
+#ifndef UNIXNU_SHENG_ROOT_PARTITION
+#define UNIXNU_SHENG_ROOT_PARTITION "userdata"
+#endif
+
 extern kmod_info_t g_kernel_kmod_info;
 extern "C" void source_storage_base_init(void) __asm__("__GLOBAL__sub_I_IOBlockStorageDevice.cpp");
 extern "C" void source_storage_ufs_init(void) __asm__("__GLOBAL__sub_I_NativeUfs.cpp");
@@ -170,7 +174,7 @@ void ufsBench(void)
   if (!&native_ufs_part_find || !&native_ufs_part_read) { printf("ufsbench: driver exports missing\n"); return; }
   for (unsigned waited = 0; waited < 300 && !boot_log_rounds; ++waited) IOSleep(100);   // the log writer is running
   uint32_t lun = 0; uint64_t part = 0, partBlocks = 0;
-  if (!native_ufs_part_find("userdata", &lun, &part, &partBlocks)) { printf("ufsbench: no userdata\n"); return; }
+  if (!native_ufs_part_find(UNIXNU_SHENG_ROOT_PARTITION, &lun, &part, &partBlocks)) { printf("ufsbench: no " UNIXNU_SHENG_ROOT_PARTITION "\n"); return; }
   uint8_t *probe = static_cast<uint8_t *>(IOMallocAligned(4096, 4096));
   if (!probe) return;
   if (&native_ufs_dme_get) {
@@ -185,7 +189,7 @@ void ufsBench(void)
     }
   }
   const uint64_t first = part + (1ULL << 20) / 4096, blocks = (14304ULL << 20) / 4096;
-  printf("ufsbench userdata lun=%u first=%llu blocks=%llu region=%llu+%llu\n", lun, (unsigned long long)part,
+  printf("ufsbench " UNIXNU_SHENG_ROOT_PARTITION " lun=%u first=%llu blocks=%llu region=%llu+%llu\n", lun, (unsigned long long)part,
          (unsigned long long)partBlocks, (unsigned long long)first, (unsigned long long)blocks);
   BenchWorker *workers = static_cast<BenchWorker *>(IOMallocZero(sizeof(BenchWorker) * 32));
   if (!workers) { printf("ufsbench: no memory\n"); return; }

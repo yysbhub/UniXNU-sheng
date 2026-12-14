@@ -1,0 +1,91 @@
+diff --git a/scripts/build-sheng-source-storage.py b/scripts/build-sheng-source-storage.py
+index 10dee17..91be5bf 100644
+--- a/scripts/build-sheng-source-storage.py
++++ b/scripts/build-sheng-source-storage.py
+@@ -231,10 +231,15 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
+         return
+     objects, inputs = [], {}
+     objcopy = tool('llvm-objcopy')
++    root_partition = os.environ.get('UNIXNU_SHENG_ROOT_PARTITION', 'userdata')
++    if root_partition not in ('userdata', 'unixnu', 'linux'):
++        parser.error('invalid ShengUfs root partition')
+     for source in sources:
+         record = (bsd if source.name in bsd_sources else c) if source.suffix == '.c' else cpp
+         output = out / (source.stem + '.o')
+         command = build.compile_command(record, source, output, includes, flags)
++        if root_partition != 'userdata' and source.name in ('NativeUfs.cpp', 'SourceStorage.cpp'):
++            command.append(f'-DUNIXNU_SHENG_ROOT_PARTITION="{root_partition}"')
+         if source == base:
+             command.append('-Wno-error')
+         result = subprocess.run(command, cwd=record['directory'], text=True,
+diff --git a/scripts/unixnu/kernel.py b/scripts/unixnu/kernel.py
+index 8c74739..d333660 100644
+--- a/scripts/unixnu/kernel.py
++++ b/scripts/unixnu/kernel.py
+@@ -168,7 +168,9 @@ def build_archives(ctx, env):
+     """Build ordered component recipes and auxiliary archives from compile records."""
+     if not ctx.need_config().get('XNU_BUILD_ARCHIVES'):
+         return
++    from .userdata import target_partition
+     env = dict(env, PATH=toolchain_path(env.get('PATH')), UNIXNU_DEVICE=str(ctx.device))
++    env['UNIXNU_SHENG_ROOT_PARTITION'] = target_partition(ctx)
+     for index, (kind, entry) in enumerate(archive_plan(ctx), 1):
+         if kind == 'component':
+             spec = entry
+diff --git a/scripts/unixnu/userdata.py b/scripts/unixnu/userdata.py
+index 9a4f34a..20dd211 100644
+--- a/scripts/unixnu/userdata.py
++++ b/scripts/unixnu/userdata.py
+@@ -38,9 +38,18 @@ MIB = 1 << 20
+ CHUNK = 8 * MIB
+ 
+ 
++def target_partition(ctx):
++    name = ctx.board.get('userdata', {}).get('target_partition', 'userdata')
++    if name not in ('userdata', 'unixnu', 'linux'):
++        raise Error(f'unsupported [userdata] target_partition {name!r}; expected userdata, unixnu or linux')
++    return name
++
++
+ def paths(ctx):
+     out = ctx.work / 'userdata'
+-    return out, out / 'userdata-root.img', out / 'userdata-root.json'
++    if target_partition(ctx) == 'userdata':
++        return out, out / 'userdata-root.img', out / 'userdata-root.json'
++    return out, out / 'unixnu-root.img', out / 'unixnu-root.json'
+ 
+ 
+ def image_size(dmg):
+@@ -90,7 +99,13 @@ def build(ctx, dry_run=False):
+     if platform.system() == 'Darwin':
+         tool('hdiutil', 'the disk images are attached with macOS hdiutil')
+     source = Ipsw(ctx)
+-    capacity = (spec['last_lba'] - spec['first_lba'] + 1) * spec.get('lba_bytes', 4096)
++    part = target_partition(ctx)
++    if 'capacity_bytes' in spec:
++        capacity = int(spec['capacity_bytes'])
++        if capacity <= 0 or capacity % 4096:
++            raise Error('[userdata] capacity_bytes must be a positive multiple of 4096')
++    else:
++        capacity = (spec['last_lba'] - spec['first_lba'] + 1) * spec.get('lba_bytes', 4096)
+     windows = []
+     for window in spec.get('windows', []):
+         try:
+@@ -133,7 +148,7 @@ def build(ctx, dry_run=False):
+     total = cursor
+     log(f'userdata: image {total} bytes ({total / 2**30:.2f} GiB) in a partition of {capacity} bytes')
+     if total > capacity:
+-        raise Error('the image is larger than the userdata partition')
++        raise Error(f'the image is larger than the {part} partition')
+     for name, dmg in sources:
+         log(f'userdata: {name} from {dmg.name}')
+     out, image, report = paths(ctx)
+@@ -177,7 +192,7 @@ def build(ctx, dry_run=False):
+     data = {'image_bytes': total, 'image_sha256': sha256_file(image), 'manifest_sha256': hashlib.sha256(bytes(header)).hexdigest(),
+             'windows': [{'name': n, 'offset': o, 'size': s, 'sha256': d.hex()} for n, o, s, d in entries],
+             'objects': [{'name': n, 'offset': o, 'size': s, 'sha256': d.hex()} for n, o, s, d in object_entries],
+-            'userdata_bytes': capacity, 'flash_command': f'fastboot flash userdata {image}',
++            'target_partition': part, 'userdata_bytes': capacity, 'flash_command': f'fastboot flash {part} {image}',
+             'source': 'remote' if source.remote else 'local', 'hardware_tested': False}
+     report.write_text(json.dumps(data, indent=2) + '\n')
+     log(f'userdata: {image}')
