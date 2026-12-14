@@ -70,6 +70,8 @@ jobs:
           git -C device/drivers/ShengUfs apply "$GITHUB_WORKSPACE/device/patches/dualboot/sheng-ufs.patch"
           git -C UniXNU apply --check "$GITHUB_WORKSPACE/device/patches/dualboot/core.patch"
           git -C UniXNU apply "$GITHUB_WORKSPACE/device/patches/dualboot/core.patch"
+          git -C UniXNU apply --check "$GITHUB_WORKSPACE/device/patches/dualboot/pr361-build-fixes.patch"
+          git -C UniXNU apply "$GITHUB_WORKSPACE/device/patches/dualboot/pr361-build-fixes.patch"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'

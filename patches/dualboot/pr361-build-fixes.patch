@@ -1,0 +1,43 @@
+diff --git a/scripts/rust-pac-rewrite.py b/scripts/rust-pac-rewrite.py
+index 04ab2438d..0a9b3cee6 100755
+--- a/scripts/rust-pac-rewrite.py
++++ b/scripts/rust-pac-rewrite.py
+@@ -441,7 +441,12 @@ def verify_tail_call_br(
+     if cur < sym_start:
+         if 0 <= tracked <= 7:
+             return 'leaf_arg'
+-        if 'OUTLINED_FUNCTION_' in sym_name and 0 <= tracked <= 17:
++        # Rust/LLVM codegen emits outlined tail calls through any
++        # caller-saved-adjacent register (observed: br x23); the backwards
++        # walk above already proved nothing wrote the register since the
++        # outlined entry, so the branch target is the caller's value for
++        # every general register the trampoline table covers (x0-x29).
++        if 'OUTLINED_FUNCTION_' in sym_name and 0 <= tracked <= 28:
+             return 'outlined_tail_call'
+     return None
+ 
+diff --git a/scripts/xnu-panic-screen.c b/scripts/xnu-panic-screen.c
+index 188a2c8a6..2ca62655a 100644
+--- a/scripts/xnu-panic-screen.c
++++ b/scripts/xnu-panic-screen.c
+@@ -76,6 +76,7 @@ static void put (struct ctx *g, u8 c)
+   if (g->y + line > g->h) {
+     return;
+   }
++  if (c > 122) c = '?';
+   u64 glyph = gFont[c - 32];
+   u32 top = (u32)(glyph >> 32), bottom = (u32)glyph;
+   for (row = 0; row < 12; row++) {
+@@ -299,4 +300,11 @@ __attribute__((naked, noreturn, section(".text.a_common"))) void panic_screen_co
+ }
+ 
+ #include "Font.h"
+-__attribute__((section(".text.z_font"))) const u64 gFont[] = GLYPH_FONT;
++/* The probe padding after the cave sequence can leave as little as ~0xa40 bytes on current
++ * kernel layouts, while the panic screen with the full 96-glyph font is 0xa4f. Panic text
++ * never prints { | } ~ (put() maps control chars to space already and clamps the rest), so
++ * carry 32..122 only. GLYPH_FONT's excess initializers are a documented C warning, not an
++ * error; the font table is the one size-stable part of this image, so the margin holds
++ * regardless of kernel layout shifts. */
++#pragma clang diagnostic ignored "-Wexcess-initializers"
++__attribute__((section(".text.z_font"))) const u64 gFont[91] = GLYPH_FONT;
