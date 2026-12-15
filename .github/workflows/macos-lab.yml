@@ -206,7 +206,9 @@ jobs:
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/.cache/fakeroot
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/build/xnu
       - name: Pin FreeBSD Wi-Fi source
-        run: python3 device/scripts/pin-wifi-freebsd.py device/drivers/Ath12kWifi
+        run: |
+          git config --global url."https://github.com/gregkh/linux.git".insteadOf "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git"
+          python3 device/scripts/pin-wifi-freebsd.py device/drivers/Ath12kWifi
       - name: Prepare installation
         working-directory: UniXNU
         run: |
