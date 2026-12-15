@@ -75,6 +75,8 @@ jobs:
           git -C UniXNU apply "$GITHUB_WORKSPACE/device/patches/dualboot/core.patch"
           git -C UniXNU apply --check "$GITHUB_WORKSPACE/device/patches/dualboot/pr361-build-fixes.patch"
           git -C UniXNU apply "$GITHUB_WORKSPACE/device/patches/dualboot/pr361-build-fixes.patch"
+          git -C UniXNU apply --check "$GITHUB_WORKSPACE/device/patches/dualboot/pr376-bootstrap-tables-34.patch"
+          git -C UniXNU apply "$GITHUB_WORKSPACE/device/patches/dualboot/pr376-bootstrap-tables-34.patch"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
@@ -236,6 +238,19 @@ jobs:
           print(f'Verified NativeUfs target=linux, boot.img size={boot_size} bytes')
           if not 0 < boot_size <= 201326592:
               raise SystemExit(f'FATAL: boot.img ({boot_size}) exceeds 192 MiB boot_b (201326592)')
+          pmap_h = (target / 'tree/.cache/xnu-work/osfmk/arm/pmap/pmap.h').read_text()
+          if '#define BOOTSTRAP_TABLE_SIZE (ARM_PGBYTES * 34)' not in pmap_h or '#define BOOTSTRAP_TABLE_SIZE (ARM_PGBYTES * 16)' in pmap_h:
+              raise SystemExit('FATAL: pmap.h does not have BOOTSTRAP_TABLE_SIZE = ARM_PGBYTES * 34')
+          assym_files = list((target / 'tree/build/xnu/ios-obj').rglob('assym.s'))
+          if not assym_files:
+              raise SystemExit('FATAL: assym.s not found under tree/build/xnu/ios-obj')
+          assym_ok = any(
+              any('BOOTSTRAP_TABLE_BYTES' in line and ('139264' in line or '0x22000' in line.lower()) for line in f.read_text().splitlines())
+              for f in assym_files
+          )
+          if not assym_ok:
+              raise SystemExit('FATAL: assym.s does not define BOOTSTRAP_TABLE_BYTES = 139264 (34 * 4096)')
+          print('Verified PR #376: pmap.h=34 pages and assym.s BOOTSTRAP_TABLE_BYTES=139264')
           PY
       - name: Publish shader inventory
         if: always()
